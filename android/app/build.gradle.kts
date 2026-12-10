@@ -12,8 +12,8 @@ android {
         applicationId = "com.homewifi.manager"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").orElse("6").get().toInt()
-        versionName = providers.gradleProperty("appVersionName").orElse("1.5.0").get()
+        versionCode = providers.gradleProperty("appVersionCode").orElse("7").get().toInt()
+        versionName = providers.gradleProperty("appVersionName").orElse("1.6.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "Home WiFi"
     }
