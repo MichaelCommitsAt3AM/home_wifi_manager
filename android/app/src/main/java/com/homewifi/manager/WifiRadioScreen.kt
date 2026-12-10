@@ -29,6 +29,8 @@ private fun standardLabel(radio: RadioSettings, value: String) =
 
 private fun channelLabel(channel: Int) = if (channel == 0) "Auto" else channel.toString()
 
+private fun bandwidthLabel(value: String) = when (value) { "20" -> "20 MHz"; "40" -> "40 MHz"; "auto" -> "Auto 20/40 MHz"; else -> value }
+
 @SuppressLint("MissingPermission")
 private fun readScan(context: Context): List<NearbyNetwork> {
     val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -55,6 +57,7 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
     val radio = state.radio
     var standard by remember(radio?.standard) { mutableStateOf(radio?.standard.orEmpty()) }
     var channel by remember(radio?.channel, radio?.auto_channel) { mutableStateOf(if (radio?.auto_channel == true) 0 else radio?.channel ?: 0) }
+    var bandwidth by remember(radio?.bandwidth) { mutableStateOf(radio?.bandwidth.orEmpty()) }
     var confirm by remember { mutableStateOf(false) }
 
     var scans by remember { mutableStateOf<List<NearbyNetwork>?>(null) }
@@ -93,10 +96,11 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
     if (confirm && radio != null) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Restart Wi-Fi to apply?") },
         text = { Text("Wi-Fi will restart and every connected device, including this phone if it is on Wi-Fi, disconnects for about a minute. Devices that cannot use the new mode may not reconnect." +
-            "\n\nMode: ${standardLabel(radio, standard)}\nChannel: ${channelLabel(channel)}") },
+            "\n\nMode: ${standardLabel(radio, standard)}\nChannel: ${channelLabel(channel)}\nChannel width: ${bandwidthLabel(bandwidth)}") },
         confirmButton = { TextButton(onClick = {
             confirm = false
-            vm.setRadio(standard.takeIf { it != radio.standard }, channel.takeIf { it != (if (radio.auto_channel) 0 else radio.channel) })
+            vm.setRadio(standard.takeIf { it != radio.standard }, channel.takeIf { it != (if (radio.auto_channel) 0 else radio.channel) },
+                bandwidth.takeIf { it != radio.bandwidth })
         }) { Text("Apply") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 
@@ -105,7 +109,7 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionTitle("Wi-Fi radio", "Mode and channel of your router's 2.4 GHz network") }
+        item { SectionTitle("Wi-Fi radio", "Mode, channel and width of your router's 2.4 GHz network") }
         if (!state.authenticated) item { Text("Connect to your server in Settings first.", style = MaterialTheme.typography.bodyMedium) }
         else if (radio == null) item { Text(if (state.busy) "Reading the router…" else "Radio settings are not loaded yet. Pull Refresh or check that router access is active.", style = MaterialTheme.typography.bodyMedium) }
         else {
@@ -113,7 +117,7 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
                 SoftCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         DetailLine("Now", "${standardLabel(radio, radio.standard)} · channel ${if (radio.auto_channel) "auto (currently ${radio.channel})" else radio.channel}")
-                        DetailLine("Channel width", when (radio.bandwidth) { "20" -> "20 MHz"; "40" -> "40 MHz"; "auto" -> "Auto 20/40 MHz"; else -> radio.bandwidth })
+                        DetailLine("Channel width", bandwidthLabel(radio.bandwidth))
                         if (!radio.writes_enabled) Text("Changing these settings is switched off on the server until the first change has been validated on your router. You can still look and scan.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -143,8 +147,18 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
                     Text("Channels 1, 6 and 11 do not overlap each other. ★ marks the quietest channel from your last scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            val widths = radio.bandwidths.orEmpty()
+            if (widths.isNotEmpty()) item {
+                ExpandableCard("Channel width", bandwidthLabel(bandwidth), initiallyExpanded = false) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        widths.forEach { w -> FilterChip(bandwidth == w, { bandwidth = w }, label = { Text(bandwidthLabel(w)) }) }
+                    }
+                    Text("20 MHz is the most reliable choice in a crowded area. 40 MHz can be faster, but it covers about two-thirds of the 2.4 GHz band, so it overlaps neighbours more and devices may fall back to 20 MHz. 40 MHz needs 802.11n.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             item {
-                val unchanged = standard == radio.standard && channel == (if (radio.auto_channel) 0 else radio.channel)
+                val unchanged = standard == radio.standard && channel == (if (radio.auto_channel) 0 else radio.channel) && bandwidth == radio.bandwidth
                 Button(onClick = { confirm = true }, enabled = !state.busy && !unchanged && radio.writes_enabled, modifier = Modifier.fillMaxWidth()) { Text("Apply changes") }
             }
             item {

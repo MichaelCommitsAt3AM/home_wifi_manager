@@ -22,6 +22,7 @@ RADIO_OBJECT = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1'
 RADIO_STANDARDS = {'11b': '802.11b', '11g': '802.11g', '11n': '802.11n only',
                    '11bg': '802.11b/g', '11bgn': '802.11b/g/n mixed'}
 RADIO_CHANNELS = list(range(0, 14))  # 0 = automatic
+RADIO_BANDWIDTHS = {'auto': '0', '20': '1', '40': '2'}  # value -> X_HW_HT20
 MAC_PATTERN = re.compile(r'^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$')
 
 
@@ -124,7 +125,7 @@ def parse_radio(text: str) -> dict:
             'auto_channel': row[8] == '1', 'bandwidth': {'0': 'auto', '1': '20', '2': '40'}[row[9]],
             'transmit_power': row[6], 'country': row[7],
             'standards': [{'value': k, 'label': v} for k, v in RADIO_STANDARDS.items()],
-            'channels': RADIO_CHANNELS}
+            'channels': RADIO_CHANNELS, 'bandwidths': list(RADIO_BANDWIDTHS)}
 
 
 def page_token(text: str) -> str:
@@ -310,21 +311,24 @@ class HuaweiHG8546M(RouterAdapter):
         async with self.lock:
             return parse_radio(await self._read(RADIO_PATH))
 
-    async def set_radio(self, standard, channel):
+    async def set_radio(self, standard, channel, bandwidth=None):
         if not (self.settings.writes_enabled and self.settings.verified_radio_writes):
             raise CapabilityError('Wi-Fi radio changes await an authorized live validation')
         if standard is not None and standard not in RADIO_STANDARDS:
             raise CapabilityError('Unsupported Wi-Fi mode')
         if channel is not None and channel not in RADIO_CHANNELS:
             raise CapabilityError('Unsupported Wi-Fi channel')
+        if bandwidth is not None and bandwidth not in RADIO_BANDWIDTHS:
+            raise CapabilityError('Unsupported Wi-Fi channel width')
         async with self.lock:
             page = await self._read(RADIO_PATH)
             current = parse_radio(page)
             want_standard = standard or current['standard']
             want_channel = current['channel'] if channel is None else channel
             want_auto = current['auto_channel'] if channel is None else channel == 0
+            want_bandwidth = bandwidth or current['bandwidth']
             if want_standard == current['standard'] and want_auto == current['auto_channel'] and (
-                    want_auto or want_channel == current['channel']):
+                    want_auto or want_channel == current['channel']) and want_bandwidth == current['bandwidth']:
                 return current
             adv_rows = constructors(page, 'stWlanAdv', 5)
             if len(adv_rows) != 1:
@@ -332,7 +336,7 @@ class HuaweiHG8546M(RouterAdapter):
             advanced = dict(zip(('DtimPeriod', 'BeaconPeriod', 'RTSThreshold', 'FragThreshold'), adv_rows[0][1:]))
             if len(advanced) != 4 or not all(v.isdigit() for v in advanced.values()):
                 raise ParseError('Could not read current advanced Wi-Fi settings')
-            hw = {'auto': '0', '20': '1', '40': '2'}[current['bandwidth']]
+            hw = RADIO_BANDWIDTHS[want_bandwidth]
             data = {'x.' + k: v for k, v in advanced.items()}
             data.update({'y.Channel': '0' if want_auto else str(want_channel),
                          'y.AutoChannelEnable': '1' if want_auto else '0',
@@ -357,7 +361,7 @@ class HuaweiHG8546M(RouterAdapter):
                 except (UnavailableError, ParseError):
                     continue
                 break
-            if not actual or actual['standard'] != want_standard or actual['auto_channel'] != want_auto or                     (not want_auto and actual['channel'] != want_channel):
+            if not actual or actual['standard'] != want_standard or actual['auto_channel'] != want_auto or                     (not want_auto and actual['channel'] != want_channel) or actual['bandwidth'] != want_bandwidth:
                 raise VerificationError('Router did not confirm the requested Wi-Fi radio settings')
             return actual
 

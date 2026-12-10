@@ -51,7 +51,7 @@ private class TestApi : WifiApi {
     var radioState = RadioSettings(standard = "11n", channel = 11, writes_enabled = true)
     var lastRadioChange: RadioChange? = null
     override suspend fun radio() = radioState
-    override suspend fun radio(change: RadioChange): RadioSettings { lastRadioChange = change; radioState = radioState.copy(standard = change.standard ?: radioState.standard, channel = change.channel ?: radioState.channel); return radioState }
+    override suspend fun radio(change: RadioChange): RadioSettings { lastRadioChange = change; radioState = radioState.copy(standard = change.standard ?: radioState.standard, channel = change.channel ?: radioState.channel, bandwidth = change.bandwidth ?: radioState.bandwidth); return radioState }
     var devices = listOf(Device("02:00:00:00:00:02", hostname = "Example", online = true))
     var failure: Exception? = null
     var accessCalls = 0
@@ -154,6 +154,10 @@ class WorkflowTests {
         assertTrue(api.lastRadioChange!!.confirmed)
         assertEquals("11bgn", vm.state.value.radio!!.standard)
         assertEquals(6, vm.state.value.radio!!.channel)
+        assertEquals(null, api.lastRadioChange!!.bandwidth)
+        vm.setRadio(null, null, "40"); runCurrent()
+        assertEquals("40", api.lastRadioChange!!.bandwidth)
+        assertEquals("40", vm.state.value.radio!!.bandwidth)
         vm.viewModelScope.cancel()
     }
 

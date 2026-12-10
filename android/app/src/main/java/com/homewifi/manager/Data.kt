@@ -76,8 +76,10 @@ data class RadioStandard(val value: String, val label: String)
 data class RadioSettings(val enabled: Boolean = true, val standard: String = "", val channel: Int = 0,
     val auto_channel: Boolean = false, val bandwidth: String = "", val country: String = "",
     val standards: List<RadioStandard> = emptyList(), val channels: List<Int> = emptyList(),
+    // Null from backends older than 1.5.0, which cannot change the width.
+    val bandwidths: List<String>? = null,
     val writes_enabled: Boolean = false)
-data class RadioChange(val standard: String? = null, val channel: Int? = null, val confirmed: Boolean = true)
+data class RadioChange(val standard: String? = null, val channel: Int? = null, val bandwidth: String? = null, val confirmed: Boolean = true)
 
 interface WifiApi {
     @GET("api/connection") suspend fun connection(): ConnectionHealth

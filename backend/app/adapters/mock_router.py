@@ -31,8 +31,10 @@ class MockRouter(RouterAdapter):
     async def get_radio(self):
         return dict(self.radio)
 
-    async def set_radio(self, standard, channel):
-        self.commands.append(('radio', standard, channel))
+    async def set_radio(self, standard, channel, bandwidth=None):
+        self.commands.append(('radio', standard, channel, bandwidth))
+        if bandwidth:
+            self.radio['bandwidth'] = bandwidth
         if standard:
             self.radio['standard'] = standard
         if channel is not None:

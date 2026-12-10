@@ -58,7 +58,7 @@ class RouterAdapter(ABC):
     async def get_radio(self) -> dict:
         raise CapabilityError('Radio settings are not supported by this router adapter')
 
-    async def set_radio(self, standard: str | None, channel: int | None):
+    async def set_radio(self, standard: str | None, channel: int | None, bandwidth: str | None = None):
         raise CapabilityError('Radio settings are not supported by this router adapter')
 
     async def resume(self):

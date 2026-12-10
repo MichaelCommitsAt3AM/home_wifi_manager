@@ -149,8 +149,8 @@ class WifiViewModel @Inject constructor(private val repository: RouterRepository
             catch (e: Exception) { mutable.update { it.copy(error = if (e is HttpException && e.code() == 502) "The router's Wi-Fi page could not be read. Try again in a moment." else errorMessage(e)) } }
         }
     }
-    fun setRadio(standard: String?, channel: Int?) = action("Wi-Fi settings applied and confirmed by the router") {
-        val radio = repository.api().radio(RadioChange(standard, channel))
+    fun setRadio(standard: String?, channel: Int?, bandwidth: String? = null) = action("Wi-Fi settings applied and confirmed by the router") {
+        val radio = repository.api().radio(RadioChange(standard, channel, bandwidth))
         mutable.update { it.copy(radio = radio) }
     }
     fun history(mac: String) = action { mutable.update { it.copy(history = repository.api().events(mac), schedules = repository.api().schedules(mac)) } }
