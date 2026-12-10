@@ -15,6 +15,7 @@ android {
         versionCode = providers.gradleProperty("appVersionCode").orElse("6").get().toInt()
         versionName = providers.gradleProperty("appVersionName").orElse("1.5.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "Home WiFi"
     }
     signingConfigs {
         create("githubRelease") {
@@ -25,6 +26,9 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            manifestPlaceholders["appLabel"] = "Home WiFi Debug"
+        }
         getByName("release") {
             isDebuggable = false
             isMinifyEnabled = false
