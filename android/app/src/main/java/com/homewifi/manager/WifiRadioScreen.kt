@@ -89,8 +89,13 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
             scanNote = "Android is limiting scans (about four every two minutes). Showing the latest results."
         }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startScan() else scanNote = "Location permission is needed: Android only shares nearby Wi-Fi names and signal with apps that have it. The app does not store or send your location."
+    // Android 12+ must be asked for coarse and fine together; scan results need fine (precise).
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        scanNote = when {
+            grants[Manifest.permission.ACCESS_FINE_LOCATION] == true -> { startScan(); null }
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true -> "Precise location is needed: Android only shares nearby Wi-Fi networks with apps allowed precise location. The app does not store or send your location."
+            else -> "Location permission is needed: Android only shares nearby Wi-Fi names and signal with apps that have it. The app does not store or send your location."
+        }
     }
 
     if (confirm && radio != null) AlertDialog(onDismissRequest = { confirm = false },
@@ -166,7 +171,7 @@ fun WifiRadioScreen(vm: WifiViewModel, state: UiState) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Channel analyzer", style = MaterialTheme.typography.titleSmall)
                         Text("Scans nearby Wi-Fi networks from this phone and shows which 2.4 GHz channels are least crowded. Run it while you are near the router.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { if (hasLocation()) startScan() else permission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }, enabled = !scanning) {
+                        OutlinedButton(onClick = { if (hasLocation()) startScan() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }, enabled = !scanning) {
                             Text(if (scanning) "Scanning…" else if (scans == null) "Scan nearby networks" else "Scan again")
                         }
                         scanNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
