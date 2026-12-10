@@ -27,6 +27,8 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            // Separate app so debug and release builds can be installed side by side.
+            applicationIdSuffix = ".debug"
             manifestPlaceholders["appLabel"] = "Home WiFi Debug"
         }
         getByName("release") {
