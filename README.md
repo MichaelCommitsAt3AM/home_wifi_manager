@@ -81,6 +81,15 @@ PROTECTED_MACS=<server-mac>,<management-computer-mac>,<management-phone-mac>
 PROTECTED_IPS=<server-ip>,<management-computer-ip>,<management-phone-ip>
 ```
 
+**Don't know your router login?** `ROUTER_USERNAME` and `ROUTER_PASSWORD` are the login for the router's web dashboard (`ROUTER_URL`), not your Wi-Fi password.
+
+1. Check the sticker on the router, or any papers from your internet provider.
+2. If there's nothing there, try the HG8546M's common factory login, username `root` and password `admin`, in the dashboard in a browser. Many providers change it, and some use a different administrator account.
+3. Confirm the login works in the browser **before** putting it in `.env`. The router locks the account after repeated failed logins, and the backend retries in the background.
+4. If `root` / `admin` works, change the password in the router dashboard, then put the new password in `.env`. Otherwise anyone on your network can log in to your router.
+
+If you can't find a working login, your internet provider can tell you or reset it.
+
 #### Optional
 
 These can be left out or empty; the values shown are the defaults.

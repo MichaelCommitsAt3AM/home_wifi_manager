@@ -52,7 +52,7 @@ grep -q '^API_TOKEN=.\{32,\}' .env && ! grep -q '^API_TOKEN=replace' .env || \
 
 Then ask the user to edit `.env` themselves and set:
 
-- `ROUTER_URL`, `ROUTER_USERNAME`, `ROUTER_PASSWORD` (quote the password, for example `ROUTER_PASSWORD='...'`).
+- `ROUTER_URL`, `ROUTER_USERNAME`, `ROUTER_PASSWORD` (quote the password, for example `ROUTER_PASSWORD='...'`). If the user does not know their router login, point them to the README's "Don't know your router login?" note: check the router's sticker first, and the HG8546M's common factory login is `root` / `admin`. The user tries it in the router's web dashboard in a browser and types it into `.env` only once it works. You never try logins yourself (rule 2), and if the factory login works, suggest they change it in the router.
 - `PROTECTED_MACS` and `PROTECTED_IPS`: the server and the devices the user administers from. These can never be blocked. Replace the sample IPs from `.env.example`. You may suggest the server's own LAN address (`ip -4 addr`), but the user confirms the list.
 - Optional values (AdGuard, ntfy, polling) are described in the README's **Optional** section. Leave them empty unless the user asks.
 
