@@ -2,6 +2,7 @@
 
 - **App cannot connect:** confirm Tailscale (or your chosen private network) is connected on the phone, verify the backend address configured in Settings, and check `/health`. A browser health response does not prove API authentication; use Save & test with the private token.
 - **401:** token missing/incorrect/rotated; re-enter it. Router credentials and API token are different. Disconnect clears the app token/cache.
+- **Pairing code rejected:** codes work once, expire (10 minutes by default) and are discarded after 5 wrong attempts; running `./pair.sh` again replaces the previous code. Run it again and use the new code. "Does not support pairing yet" means the backend predates pairing: update it, or enter the API token instead.
 - **TLS error:** use the exact hostname; confirm Tailscale HTTPS certificate provisioning. Do not disable certificate checks or switch Android to HTTP.
 - **502 through Serve:** verify the backend container is up and `curl http://127.0.0.1:18765/health` works on the server. Serve activation requires sudo on this host. View existing configuration with `tailscale serve status`.
 - **Router unavailable:** check the server LAN path to 192.168.100.1, dashboard access, and sanitized backend logs. Monitoring backs off. Cached states are stale, not proof of current association. A whitelist/policy/firmware change intentionally fails closed.

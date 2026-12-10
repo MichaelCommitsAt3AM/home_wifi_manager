@@ -4,6 +4,8 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,20 +14,86 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
+private enum class SetupMode { Scan, Manual, Token }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectionForm(vm: WifiViewModel, state: UiState) {
+    val context = LocalContext.current
     var address by remember { mutableStateOf(vm.config.url) }
     var token by remember { mutableStateOf("") }
-    OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address (HTTPS)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-    OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("API token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.connect(address.trim(), token.ifBlank { vm.config.token }); token = "" }, enabled = !state.busy) { Text("Save and test") }
+    var code by remember { mutableStateOf("") }
+    // New setups scan the QR from pair.sh; manual entry is the backup. Once connected, show the token form.
+    var mode by remember { mutableStateOf(if (state.authenticated) SetupMode.Token else SetupMode.Scan) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var scanned by remember { mutableStateOf<SetupCode?>(null) }
+
+    fun switchTo(next: SetupMode) { mode = next; note = null }
+    fun scan() {
+        note = null
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(context, options).startScan()
+            .addOnSuccessListener { barcode ->
+                val setup = barcode.rawValue?.let(::parseSetupCode)
+                if (setup == null) note = "That is not a Home WiFi QR code. Scan the one printed by ./pair.sh on your server."
+                else scanned = setup
+            }
+            .addOnFailureListener { note = "The scanner could not start. Use Set up manually instead." }
+    }
+
+    // A QR code can name any server, so confirm where the app is about to connect.
+    scanned?.let { setup ->
+        AlertDialog(onDismissRequest = { scanned = null },
+            title = { Text("Connect to this server?") },
+            text = { Text(java.net.URI(setup.address).host + "\n\nOnly continue if this is your home server.") },
+            confirmButton = { TextButton(onClick = { scanned = null; address = setup.address; vm.pair(setup.address, setup.code) }) { Text("Connect") } },
+            dismissButton = { TextButton(onClick = { scanned = null }) { Text("Cancel") } })
+    }
+
+    when (mode) {
+        SetupMode.Scan -> {
+            Text("On your server, run:", style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("cd ~/router-manager/backend", "./pair.sh").forEachIndexed { i, command ->
+                    Text("${i + 1}. $command", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                }
+            }
+            Text("Then scan the QR code it shows.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = ::scan, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.QrCodeScanner, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Scan QR code")
+            }
+        }
+        SetupMode.Manual -> {
+            OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address (HTTPS)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Pairing code") }, placeholder = { Text("ABCD-EFGH") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii))
+            Text("./pair.sh on your server prints both.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { vm.pair(address, code); code = "" }, enabled = !state.busy) { Text("Pair") }
+        }
+        SetupMode.Token -> {
+            OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address (HTTPS)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("API token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            Button(onClick = { vm.connect(address.trim(), token.ifBlank { vm.config.token }); token = "" }, enabled = !state.busy) { Text("Save and test") }
+        }
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (mode != SetupMode.Scan) TextButton(onClick = { switchTo(SetupMode.Scan) }) { Text("Scan QR code") }
+        if (mode != SetupMode.Manual) TextButton(onClick = { switchTo(SetupMode.Manual) }) { Text("Set up manually") }
+        if (mode == SetupMode.Manual) TextButton(onClick = { switchTo(SetupMode.Token) }) { Text("Use API token") }
         if (state.authenticated) TextButton(onClick = vm::logout) { Text("Disconnect") }
     }
 }
@@ -54,7 +122,7 @@ fun SettingsScreen(
             SoftCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Connect to your home server", style = MaterialTheme.typography.titleMedium)
-                    Text("Enter the address and token from your server setup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Pair this phone with your server in a few seconds.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ConnectionForm(vm, state)
                 }
             }

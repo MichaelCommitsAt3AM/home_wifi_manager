@@ -199,6 +199,9 @@ fun eventLabel(kind: String): String = when(kind) {
     "router_offline" -> "Router is unreachable"
     "router_restored" -> "Router connection restored"
     "management_failed" -> "Device action failed"
+    "pairing_code_created" -> "Pairing code created"
+    "app_paired" -> "A phone paired with the server"
+    "pairing_failed" -> "Wrong pairing code entered"
     else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 fun notificationLabel(kind: String): String = when(kind) {

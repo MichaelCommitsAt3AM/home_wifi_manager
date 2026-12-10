@@ -32,7 +32,7 @@ cd /opt/home-wifi-manager/backend
 sed -n 's/^API_TOKEN=//p' .env
 ```
 
-Do not publish the output. Install the debug APK via your phone's package installer or `adb install -r app-debug.apk`. Connect the phone to the same private network, open Home WiFi → Settings, paste your backend HTTPS endpoint and token, and choose Save & test. No router password is entered on Android. Background notifications require Android permission and use delayed periodic checks. Debug signing is intended for sideloading; preserve the signing key when issuing updates, or create your own release key before distributing the app.
+Do not publish the output. You normally do not need it on the phone: run `./pair.sh` in `backend/` and scan its QR code in the app (Settings → Scan QR code), as described in the README's pairing section. Pasting the address and token (Settings → Set up manually → Use API token) remains available. Install the app from the latest GitHub release, or a debug APK via `adb install -r app-debug.apk`, and keep Tailscale connected on the phone. No router password is entered on Android. Background notifications require Android permission and use delayed periodic checks. Debug signing is intended for sideloading; preserve the signing key when issuing updates, or create your own release key before distributing the app.
 
 ## Backup and recovery
 

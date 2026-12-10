@@ -43,6 +43,8 @@ The backend is designed for exactly one process: SQLite, the scheduler and route
 
 ## Setup: backend and Android app
 
+Deploying with an AI coding agent (Claude Code, Codex, Gemini CLI and similar)? Point it at [AGENTS.md](AGENTS.md): it has the deployment steps plus the safety rules an agent must follow, such as keeping secrets out of the chat and router changes disabled.
+
 These steps assume the source files are already on a Linux home server, Docker Engine with the Compose plugin is installed, and the server can reach the router. Use your own paths and credentials throughout. The current adapter targets the Huawei HG8546M running firmware **V3R017C10S125** at `http://192.168.100.1`; other firmware needs separate validation and potentially adapter changes.
 
 ### 1. Configure the backend
@@ -77,6 +79,14 @@ VERIFIED_WRITES=false
 VERIFIED_RADIO_WRITES=false
 PROTECTED_MACS=<server-mac>,<management-computer-mac>,<management-phone-mac>
 PROTECTED_IPS=<server-ip>,<management-computer-ip>,<management-phone-ip>
+```
+
+#### Optional
+
+These can be left out or empty; the values shown are the defaults.
+
+```dotenv
+PUBLIC_URL=
 POLL_SECONDS=60
 OFFLINE_POLLS=2
 RETENTION_DAYS=90
@@ -88,13 +98,18 @@ NTFY_URL=
 NTFY_TOKEN=
 ```
 
+- `PUBLIC_URL`: the HTTPS address phones use (step 3). Only needed if you run the pair command directly instead of `./pair.sh`, so its QR code can include the address. The backend itself does not use it.
+- `POLL_SECONDS`, `OFFLINE_POLLS`, `RETENTION_DAYS`: how often the router is checked (30–3600 seconds), how many missed checks mark a device offline (2–10), and how many days of history to keep (7–3650).
+- `ADGUARD_*`: AdGuard Home integration, described below.
+- `NTFY_URL`, `NTFY_TOKEN`: optional ntfy push notifications.
+
 Protected addresses prevent accidental blocking of administration devices. Replace the sample addresses from `.env.example` with your own; keep protected IP addresses reserved in DHCP and account for private/randomized phone MAC addresses.
 
 AdGuard Home is optional. Leave the three AdGuard URL/credential values empty to disable the integration; the app hides its Overview card and DNS protection settings. Router monitoring, connection health and access controls work independently.
 
 To enable an existing AdGuard Home installation, set `ADGUARD_URL`, `ADGUARD_USERNAME` and `ADGUARD_PASSWORD`. For an administration API on this server's port `3000`, use `ADGUARD_URL=http://host.docker.internal:3000`; the DNS probe uses port `53`. Use the actual reachable address and administration port for your installation. `ADGUARD_DNS_HOST` takes only a hostname or IP, without a URL scheme or port. A configured integration stays visible if AdGuard goes offline or requires authentication. Connecting the integration does not change clients' DNS settings; see [AdGuard integration](docs/adguard.md).
 
-Keep credentials in the server's `.env`, outside version control. The phone needs only the backend URL and API token.
+Keep credentials in the server's `.env`, outside version control. The phone needs only the backend URL and either a one-time pairing code (step 4) or the API token.
 
 ### 2. Start and verify the backend
 
@@ -154,9 +169,29 @@ Android 8.0 or newer is required.
 1. Open [the latest GitHub release](https://github.com/MichaelCommitsAt3AM/home_wifi_manager/releases/latest) on the phone and download the `.apk` asset. Optionally compare its SHA-256 with `SHA256SUMS` from the same release.
 2. Open the downloaded file. When Android asks, allow your browser or file manager to install unknown apps, then install. This is a direct download (sideload), not a Play Store app.
 3. Open the app. On first launch, **Settings** shows a *Connect to your home server* card. (Later, the same fields are under **Settings → Advanced → Server connection**.)
-4. Enter the backend's HTTPS address (see the table above) and the same `API_TOKEN` configured in `.env`, then tap **Save and test**.
+4. Pair the app with the server: run `./pair.sh` on the server and tap **Scan QR code** in the app (details below).
 5. Confirm that Overview loads devices and connection health (and AdGuard status, if configured). Outage history starts accumulating after the backend begins monitoring.
 6. Optionally allow notifications; Android may delay background checks.
+
+#### Pairing with a one-time code
+
+Instead of copying the long API token onto the phone, generate a short code on the server. This works on a headless server: run it over SSH and the code (and QR code) appears in your SSH terminal.
+
+1. On the server, from the `backend/` directory:
+
+   ```bash
+   ./pair.sh
+   ```
+
+   This one command does the whole server side. If the backend is not on your tailnet yet, it runs `tailscale serve` for you (step 3; tailnet only, and it may ask for your `sudo` password). It then reads the server's HTTPS address from Tailscale and prints the address, a pairing code such as `K7QM-2XPA`, and a QR code containing both. Options: `--minutes 30` changes how long the code is valid (default 10, at most 60), `--no-qr` prints only the code and address, and `--print-url` only shows the address without creating a code.
+
+   If you do not use Tailscale, run the pair command in the container directly and give it your HTTPS address: `docker compose exec backend python -m app.pair --url https://<your-address>/` (or set `PUBLIC_URL` in `.env` and leave out `--url`).
+2. In the app, tap **Scan QR code** and scan the QR code from your SSH terminal. No camera permission is needed; the scanner runs in Google Play services.
+3. The app shows the server it is about to connect to. If it is your server, tap **Connect**. The app sends the code to the server, receives the API token and stores it like a typed token.
+
+No camera, or setting up from the same phone (for example over an SSH app)? Tap **Set up manually** and type the server address and pairing code that `./pair.sh` printed, then tap **Pair**. Case, spaces and the dash in the code do not matter. **Set up manually → Use API token** still accepts the API token directly.
+
+A code works once, expires after its time limit, and is discarded after 5 wrong attempts. Running `./pair.sh` again replaces any unused code. Pairing attempts appear in the app's activity history. If pairing fails, run `./pair.sh` again for a new code.
 
 Router and AdGuard passwords are never entered on the phone, and the token is stored encrypted with the Android Keystore. App updates arrive through the in-app update banner; manual checks are under **Settings → Advanced → Diagnostics**. If the app says it cannot reach the backend, see [troubleshooting](docs/troubleshooting.md): the usual causes are Tailscale not connected on the phone, a certificate that does not match the address, or router access still released.
 
@@ -249,6 +284,7 @@ Use **Settings → Advanced settings → Router access → Release router access
 - [Architecture](docs/architecture.md)
 - [API](docs/api.md)
 - [Deployment](docs/deployment.md)
+- [Deploying with an AI agent](AGENTS.md)
 - [Security](docs/security.md)
 - [AdGuard integration](docs/adguard.md)
 - [Connection health and speed test](docs/connection-health.md)

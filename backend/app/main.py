@@ -15,6 +15,7 @@ from sqlalchemy import select
 from .core import Settings, configure_logging
 from .database import database, Device, Event, Schedule, Config, now
 from .services import Controller, recurring_next
+from . import pairing
 from .adapters.huawei_hg8546m import HuaweiHG8546M, normalize_mac
 from .adapters.base import RouterError, CapabilityError
 
@@ -40,6 +41,10 @@ class RadioChange(BaseModel):
     channel: int | None = Field(default=None, ge=0, le=13)
     bandwidth: str | None = Field(default=None, pattern='^(auto|20|40)$')
     confirmed: bool
+
+
+class PairRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
 
 
 class RouterRelease(BaseModel):
@@ -161,6 +166,17 @@ def create_app(settings=None, adapter=None, start_scheduler=True):
         with sessions() as db:
             db.execute(select(1)).scalar_one()
         return {'status': 'ok', 'version': '1.2.0'}
+
+    @app.post('/api/pair')
+    async def pair(body: PairRequest):
+        # Unauthenticated by design: the one-time code from `python -m app.pair` is the credential.
+        with sessions.begin() as db:
+            result = pairing.redeem(db, body.code)
+            if result != 'none':
+                controller.event(db, 'app_paired' if result == 'paired' else 'pairing_failed')
+        if result != 'paired':
+            raise HTTPException(401, 'Pairing code is wrong, expired or already used. Run the pair command again for a new code.')
+        return {'token': settings.api_token.get_secret_value()}
 
     @app.get('/api/dashboard', dependencies=[Depends(auth)])
     async def dashboard():

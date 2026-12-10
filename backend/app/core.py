@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
     database_url: str = 'sqlite:///./data/router.db'
     api_token: SecretStr = Field(min_length=32)
+    # HTTPS address phones use; only printed by `python -m app.pair` for its QR code.
+    public_url: str = ''
     router_url: str = 'http://192.168.100.1'
     router_username: str = 'root'
     router_password: SecretStr

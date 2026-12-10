@@ -96,7 +96,20 @@ class WifiViewModel @Inject constructor(private val repository: RouterRepository
             } catch (e: Exception) { mutable.update { it.copy(busy = false, error = errorMessage(e)) } }
         }
     }
-    fun connect(address: String, token: String) = action("Backend connection verified") {
+    fun connect(address: String, token: String) = action("Backend connection verified") { saveAndVerify(address, token) }
+    fun pair(address: String, code: String) = action("Paired with your server") {
+        val url = normalizeServerAddress(address)
+        val normalized = normalizePairingCode(code)
+        require(normalized.length == 8) { "Enter the 8-character pairing code shown by the server" }
+        val token = try { repository.pairingApi(url).pair(PairRequest(normalized)).token }
+            catch (e: HttpException) {
+                if (e.code() == 401) throw IllegalArgumentException("Pairing code is wrong, expired or already used. Run the pair command on the server for a new code.")
+                if (e.code() == 404) throw IllegalArgumentException("This server does not support pairing yet. Update the backend, or enter the API token instead.")
+                throw e
+            }
+        saveAndVerify(url, token)
+    }
+    private suspend fun saveAndVerify(address: String, token: String) {
         config.save(address, token)
         repository.clearCache()
         mutable.update { it.copy(devices = emptyList(), dashboard = Dashboard(), events = emptyList(), history = emptyList(), cached = true) }

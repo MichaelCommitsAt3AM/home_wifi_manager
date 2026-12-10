@@ -79,10 +79,40 @@ data class RadioSettings(val enabled: Boolean = true, val standard: String = "",
     // Null from backends older than 1.5.0, which cannot change the width.
     val bandwidths: List<String>? = null,
     val writes_enabled: Boolean = false)
+data class PairRequest(val code: String)
+data class PairResponse(val token: String = "")
+
+/** Validated, normalized backend address (HTTPS, host, no credentials/query), ending in "/". */
+fun normalizeServerAddress(address: String): String {
+    val trimmed = address.trim()
+    val uri = runCatching { java.net.URI(trimmed) }.getOrNull()
+    require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null) { "Enter an HTTPS backend address" }
+    return trimmed.trimEnd('/') + "/"
+}
+
+/** Pairing codes are shown as "K7QM-2XPA"; spaces, dashes and case do not matter. */
+fun normalizePairingCode(code: String): String = code.filter { it.isLetterOrDigit() }.uppercase()
+
+data class SetupCode(val address: String, val code: String)
+
+/** Parses the QR printed by pair.sh / `python -m app.pair`: homewifi-pair:v1?url=<https address>&code=<code>. */
+fun parseSetupCode(raw: String): SetupCode? {
+    val prefix = "homewifi-pair:v1?"
+    if (!raw.trim().startsWith(prefix)) return null
+    val params = raw.trim().removePrefix(prefix).split('&').mapNotNull { part ->
+        val key = part.substringBefore('=', "")
+        if (key.isEmpty()) null else key to java.net.URLDecoder.decode(part.substringAfter('='), "UTF-8")
+    }.toMap()
+    val address = params["url"]?.let { runCatching { normalizeServerAddress(it) }.getOrNull() } ?: return null
+    val code = params["code"]?.let(::normalizePairingCode)?.takeIf { it.length == 8 } ?: return null
+    return SetupCode(address, code)
+}
+
 data class RadioChange(val standard: String? = null, val channel: Int? = null, val bandwidth: String? = null, val confirmed: Boolean = true)
 
 interface WifiApi {
     @GET("api/connection") suspend fun connection(): ConnectionHealth
+    @POST("api/pair") suspend fun pair(@Body body: PairRequest): PairResponse
     @POST("api/connection/check") suspend fun checkConnection(): ConnectionHealth
     @POST("api/connection/speedtest") suspend fun speedTest(@Body body: RouterRelease = RouterRelease()): SpeedTestResult
     @POST("api/adguard/protection") suspend fun protection(@Body body: ProtectionChange): AdGuardStatus
@@ -152,12 +182,11 @@ class SecureConfig @Inject constructor(@ApplicationContext context: Context) : C
         String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
     } catch (_: Exception) { "" } }
     override fun save(address: String, token: String) {
-        val uri = java.net.URI(address)
-        require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null) { "Enter an HTTPS backend address" }
+        val url = normalizeServerAddress(address)
         require(token.length >= 32) { "Enter the server API token (at least 32 characters)" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        prefs.edit().putString("url", address.trimEnd('/') + "/")
+        prefs.edit().putString("url", url)
             .putString("token", Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP))
             .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP)).putLong("cursor", -1).apply()
     }
@@ -175,7 +204,11 @@ data class CachedDevice(@PrimaryKey val mac: String, val json: String)
 @Database(entities = [CachedDevice::class], version = 1, exportSchema = false)
 abstract class WifiDatabase : RoomDatabase() { abstract fun devices(): DeviceDao }
 
-interface ApiSource { fun create(): WifiApi }
+interface ApiSource {
+    fun create(): WifiApi
+    /** Unauthenticated client for pairing with a server before a token is saved. */
+    fun createFor(url: String): WifiApi = create()
+}
 @Singleton
 class ApiFactory @Inject constructor(private val config: ConnectionSettings) : ApiSource {
     override fun create(): WifiApi {
@@ -186,6 +219,11 @@ class ApiFactory @Inject constructor(private val config: ConnectionSettings) : A
             .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer $token").build()) }.build()
         return Retrofit.Builder().baseUrl(config.url).client(client).addConverterFactory(GsonConverterFactory.create()).build().create(WifiApi::class.java)
     }
+    override fun createFor(url: String): WifiApi {
+        val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build()
+        return Retrofit.Builder().baseUrl(url).client(client).addConverterFactory(GsonConverterFactory.create()).build().create(WifiApi::class.java)
+    }
 }
 
 interface RouterRepository {
@@ -193,6 +231,7 @@ interface RouterRepository {
     fun decode(rows: List<CachedDevice>): List<Device>
     suspend fun load(): Triple<Dashboard, List<Device>, Preferences>
     fun api(): WifiApi
+    fun pairingApi(url: String): WifiApi
     suspend fun clearCache()
 }
 @Singleton
@@ -209,6 +248,7 @@ class Repository @Inject constructor(private val factory: ApiSource, private val
         return Triple(dashboard, devices, settings)
     }
     override fun api() = factory.create()
+    override fun pairingApi(url: String) = factory.createFor(url)
     override suspend fun clearCache() = dao.clear()
 }
 

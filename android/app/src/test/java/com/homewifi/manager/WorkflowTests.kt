@@ -48,6 +48,13 @@ private class TestApi : WifiApi {
     override suspend fun releaseRouterAccess(body: RouterRelease): RouterAccessStatus { paused = true; return RouterAccessStatus(router_access_paused = true, router_logout_verified = true) }
     override suspend fun resumeRouterAccess(): RouterAccessStatus { paused = false; return RouterAccessStatus() }
     override suspend fun adguard() = AdGuardStatus()
+    var pairingCode = "K7QM2XPA"
+    var lastPairCode: String? = null
+    override suspend fun pair(body: PairRequest): PairResponse {
+        lastPairCode = body.code
+        if (body.code != pairingCode) throw HttpException(Response.error<Any>(401, "".toResponseBody()))
+        return PairResponse("p".repeat(40))
+    }
     var radioState = RadioSettings(standard = "11n", channel = 11, writes_enabled = true)
     var lastRadioChange: RadioChange? = null
     override suspend fun radio() = radioState
@@ -142,6 +149,23 @@ class WorkflowTests {
         assertTrue(vm.state.value.exceptions.isEmpty())
         vm.refreshFilters(); runCurrent()
         assertEquals("Filter refresh complete · 1 lists updated", vm.state.value.message)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test fun pairingSavesTheTokenFromTheServer() = runTest(dispatcher) {
+        val api = TestApi(); val config = TestConfig().apply { token = "" }
+        val repo = Repository(object : ApiSource { override fun create() = api }, MemoryDao())
+        val vm = WifiViewModel(repo, config); runCurrent()
+        vm.pair("https://home.example.ts.net:8443", "zzzz-zzzz"); runCurrent()
+        assertTrue(vm.state.value.error!!.contains("wrong, expired or already used"))
+        assertEquals("", config.token)
+        vm.pair("http://home.example", "k7qm-2xpa"); runCurrent()
+        assertEquals("Enter an HTTPS backend address", vm.state.value.error)
+        vm.pair("https://home.example.ts.net:8443", "k7qm-2xpa"); runCurrent()
+        assertEquals("K7QM2XPA", api.lastPairCode)
+        assertEquals("p".repeat(40), config.token)
+        assertEquals("https://home.example.ts.net:8443/", config.url)
+        assertEquals("Paired with your server", vm.state.value.message)
         vm.viewModelScope.cancel()
     }
 
